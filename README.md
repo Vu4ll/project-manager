@@ -31,7 +31,7 @@ Project Manager is a lightweight system service that automatically starts, stops
 
 1. Clone or download this repository:
 ```bash
-git clone <repository-url> project-manager
+git clone https://github.com/Vu4ll/project-manager project-manager
 cd project-manager
 ```
 
