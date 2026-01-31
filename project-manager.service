@@ -1,0 +1,26 @@
+[Unit]
+Description=Project Manager - Auto start projects with screen
+After=network.target
+Wants=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/project-manager.sh start
+ExecStop=/usr/local/bin/project-manager.sh stop
+RemainAfterExit=yes
+User=root
+Group=root
+
+# Restart policy
+Restart=on-failure
+RestartSec=30
+
+# Environment
+Environment=TERM=xterm-256color
+
+# Security settings
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
