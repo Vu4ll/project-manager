@@ -1,169 +1,50 @@
-## Overview
+# Project Manager
 
-Project Manager is a lightweight system service that automatically starts, stops, and monitors multiple projects on your server or workstation. It uses GNU Screen for persistent terminal sessions and systemd for reliable service management, making it ideal for managing development servers, automation scripts, and long-running processes.
+A lightweight, robust, thread-safe, and highly customizable process supervisor and manager written in pure Bash. It allows you to run, monitor, stop, and restart any native application background processes (like Node.js, Python, Go, Java, or binary executables) on Linux systems safely.
 
 ## Features
 
-- **Automatic Startup**: Projects start automatically on system boot via systemd
-- **Persistent Sessions**: Uses GNU Screen to keep projects running in the background
-- **Multi-User Support**: Run different projects under different user accounts
-- **Centralized Management**: Control all projects from a single configuration file
-- **Service Integration**: Full systemd integration with enable/disable/status support
-- **Log Management**: Automatic log rotation using logrotate
-- **Lock Protection**: Prevents multiple instances from running simultaneously
-- **Graceful Shutdown**: Properly stops all projects during system shutdown
+- **Process Supervision:** Daemonizes and manages background processes using standard Linux tools (`setsid`, `sudo`, `kill`).
+- **Thread-Safety:** Uses advisory file locks (`flock`) to prevent race conditions during concurrent operations.
+- **Security Protections:** Validates process names, limits users, and enforces path boundaries during file deletions to prevent arbitrary directory removal.
+- **Configurability:** All paths (configs, PIDs, logs, workspace directories) are configurable via environment variables or fall back to standard defaults.
+- **Centralized Logs:** Centralizes management logs and maps stdout/stderr of supervised processes to separate log files.
 
-## Technologies Used
+## Directory Structure
 
-- **systemd**: Service management and automatic startup
-- **GNU Screen**: Persistent terminal sessions for background processes
-- **Bash**: Shell scripting for project management
-- **logrotate**: Automatic log file rotation and compression
+By default, the script works with the following hierarchy:
+- **Config File:** `/etc/project-manager/projects.conf` (Format: `name|path|command|run_user`)
+- **PIDs:** `/run/project-manager/`
+- **Logs:** `/var/log/project-manager/`
+- **Projects Base Dirs:** `/opt/dockerpanel/projects/` (can be configured via `PROJECT_MANAGER_PROJECTS_DIR`)
 
-## Requirements
+## Environment Variables
 
-- Debian, Ubuntu, or any Debian-based Linux distribution
-- systemd (pre-installed on most modern Linux systems)
-- Root/sudo access for installation
-- GNU Screen (automatically installed during setup)
+You can customize the script's behavior using the following environment variables:
 
-## Installation
-
-1. Clone or download this repository:
-```bash
-git clone https://github.com/Vu4ll/project-manager project-manager
-cd project-manager
-```
-
-2. Run the installation script as root:
-```bash
-sudo ./install.sh
-```
-
-The installer will:
-- Install GNU Screen if not already present
-- Create necessary directories
-- Copy files to system locations
-- Set up the systemd service
-- Configure log rotation
-
-## Configuration
-
-Edit the configuration file to add your projects:
-```bash
-sudo nano /etc/project-manager/projects.conf
-```
-
-### Configuration Format
-
-Each line represents one project with the following format:
-```
-project_name|project_path|start_command|user_name
-```
-
-### Example Configuration
-
-```properties
-# Web application
-myWebProject|/home/vu4ll/projects/myweb|npm start|vu4ll
-
-# Python script
-dataAnalysis|/home/vu4ll/projects/data_analysis|python analyze.py|vu4ll
-
-# Django development server
-djangoApp|/home/vu4ll/projects/django_app|python manage.py runserver|vu4ll
-
-# Node.js API server
-apiServer|/home/vu4ll/projects/api|node server.js|vu4ll
-```
-
-**Notes:**
-- Lines starting with `#` are comments
-- `project_name`: Unique identifier for the screen session
-- `project_path`: Working directory for the project
-- `start_command`: Command to start the project
-- `user_name`: Linux user account to run the project under
+| Variable | Description | Default |
+|---|---|---|
+| `PROJECT_MANAGER_CONFIG` | Path to the projects INI-like database | `/etc/project-manager/projects.conf` |
+| `PROJECT_MANAGER_RUN_DIR` | Directory where `.pid` files are stored | `/run/project-manager` |
+| `PROJECT_MANAGER_LOG_DIR` | Directory where application logs are stored | `/var/log/project-manager` |
+| `PROJECT_MANAGER_LOG_FILE` | Central activity log file for the manager | `/var/log/project-manager.log` |
+| `PROJECT_MANAGER_PROJECTS_DIR` | Boundary directory allowed for automated deletion | `/opt/dockerpanel/projects` |
 
 ## Usage
 
-### Starting the Service
-
 ```bash
-# Start the service immediately
-sudo systemctl start project-manager.service
+# Start a specific project or all projects
+project-manager.sh start [project_name]
 
-# Enable automatic startup on boot
-sudo systemctl enable project-manager.service
+# Stop a project or all projects
+project-manager.sh stop [project_name]
 
-# Start and enable in one command
-sudo systemctl enable --now project-manager.service
+# Restart a project or all projects
+project-manager.sh restart [project_name]
+
+# Check running status and PIDs
+project-manager.sh status [project_name]
+
+# Stop and delete a project (safely removes its base workspace if configured)
+project-manager.sh delete project_name
 ```
-
-### Manual Control
-
-You can also use the script directly:
-
-```bash
-# Start all projects
-sudo project-manager.sh start
-
-# Stop all projects
-sudo project-manager.sh stop
-
-# Check status of all projects
-sudo project-manager.sh status
-
-# Restart all projects
-sudo project-manager.sh restart
-```
-
-### Checking Service Status
-
-```bash
-# Check systemd service status
-sudo systemctl status project-manager.service
-
-# View logs
-sudo tail -f /var/log/project-manager.log
-
-# View journalctl logs
-sudo journalctl -u project-manager.service -f
-```
-
-### Accessing Running Projects
-
-To access a running project's screen session:
-
-```bash
-# List all screen sessions
-screen -ls
-
-# Attach to a specific project
-sudo screen -r project_name
-
-# Detach from screen session
-# Press: Ctrl+A, then D
-```
-
-## File Locations
-
-- **Main Script**: `/usr/local/bin/project-manager.sh`
-- **Configuration**: `/etc/project-manager/projects.conf`
-- **Systemd Service**: `/etc/systemd/system/project-manager.service`
-- **Log File**: `/var/log/project-manager.log`
-- **Logrotate Config**: `/etc/logrotate.d/project-manager`
-- **Lock File**: `/var/run/project-manager.lock`
-
-## Uninstallation
-
-To remove Project Manager from your system:
-
-```bash
-sudo ./uninstall.sh
-```
-
-The uninstall script will:
-- Stop and disable the service
-- Terminate all running project sessions
-- Remove system files
-- Ask before removing configuration and logs
