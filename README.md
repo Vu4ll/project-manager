@@ -1,4 +1,15 @@
-# Project Manager
+# Project Manager / Proje Yöneticisi
+
+<p align="center">
+  <a href="#english">📖 English Version</a> •
+  <a href="#türkçe">📖 Türkçe Versiyon</a>
+</p>
+
+---
+
+<div id="english"></div>
+
+# 📖 English
 
 A lightweight, robust, thread-safe, and highly customizable process supervisor and manager written in pure Bash. It allows you to run, monitor, stop, and restart any native application background processes (like Node.js, Python, Go, Java, or binary executables) on Linux systems safely.
 
@@ -47,4 +58,59 @@ project-manager.sh status [project_name]
 
 # Stop and delete a project (safely removes its base workspace if configured)
 project-manager.sh delete project_name
+```
+
+---
+
+<div id="türkçe"></div>
+
+# 📖 Türkçe
+
+Saf Bash ile yazılmış, hafif, sağlam, iplik güvenli (thread-safe) ve yüksek derecede özelleştirilebilir bir süreç (process) denetleyici ve yöneticisidir. Linux sistemlerinde Node.js, Python, Go, Java veya derlenmiş ikili dosyalar (binary) gibi herhangi bir yerel uygulamanın arka plan süreçlerini güvenle çalıştırmanızı, izlemenizi, durdurmanızı ve yeniden başlatmanızı sağlar.
+
+## Özellikler
+
+- **Süreç Denetimi:** Standart Linux araçlarını (`setsid`, `sudo`, `kill`) kullanarak arka plan süreçlerini bağımsız servisler (daemon) gibi yönetir.
+- **İplik Güvenliği (Thread-Safety):** Eşzamanlı işlemlerde çakışmaları (race conditions) önlemek için tavsiye niteliğindeki dosya kilitlerini (`flock`) kullanır.
+- **Güvenlik Korumaları:** Rastgele dizin silinmesini önlemek amacıyla süreç adlarını doğrular, kullanıcı sınırları getirir ve dizin sınırlarını zorunlu tutar.
+- **Özelleştirilebilirlik:** Tüm yollar (yapılandırmalar, PID'ler, loglar, çalışma alanları) ortam değişkenleri ile değiştirilebilir veya varsayılan ayarlara geri döner.
+- **Merkezi Günlükler (Logs):** Yönetici hareketlerini günlüğe kaydeder ve izlenen süreçlerin çıktılarını (`stdout`/`stderr`) bağımsız log dosyalarına yönlendirir.
+
+## Dizin Yapısı
+
+Varsayılan olarak, betik şu hiyerarşiyle çalışır:
+- **Yapılandırma Dosyası:** `/etc/project-manager/projects.conf` (Format: `ad|yol|komut|calistiran_kullanici`)
+- **PID Dosyaları:** `/run/project-manager/`
+- **Uygulama Logları:** `/var/log/project-manager/`
+- **Ana Proje Dizinleri:** `/opt/dockerpanel/projects/` (`PROJECT_MANAGER_PROJECTS_DIR` ile yapılandırılabilir)
+
+## Ortam Değişkenleri
+
+Betiğin davranışını aşağıdaki ortam değişkenleriyle özelleştirebilirsiniz:
+
+| Değişken | Açıklama | Varsayılan |
+|---|---|---|
+| `PROJECT_MANAGER_CONFIG` | Proje yapılandırma veritabanının yolu | `/etc/project-manager/projects.conf` |
+| `PROJECT_MANAGER_RUN_DIR` | `.pid` dosyalarının saklandığı dizin | `/run/project-manager` |
+| `PROJECT_MANAGER_LOG_DIR` | Uygulama loglarının saklandığı dizin | `/var/log/project-manager` |
+| `PROJECT_MANAGER_LOG_FILE` | Yöneticinin merkezi etkinlik log dosyası | `/var/log/project-manager.log` |
+| `PROJECT_MANAGER_PROJECTS_DIR` | Otomatik silme izni olan güvenli sınır dizini | `/opt/dockerpanel/projects` |
+
+## Kullanım
+
+```bash
+# Belirli bir projeyi veya tüm projeleri başlatır
+project-manager.sh start [proje_adi]
+
+# Belirli bir projeyi veya tüm projeleri durdurur
+project-manager.sh stop [proje_adi]
+
+# Belirli bir projeyi veya tüm projeleri yeniden başlatır
+project-manager.sh restart [proje_adi]
+
+# Çalışma durumlarını ve PID'leri kontrol eder
+project-manager.sh status [proje_adi]
+
+# Projeyi durdurur ve siler (yapılandırılmışsa fiziksel dizinini de güvenle siler)
+project-manager.sh delete proje_adi
 ```
