@@ -16,7 +16,7 @@ A lightweight, robust, thread-safe, and highly customizable process supervisor a
 ## Features
 
 - **Process Supervision:** Daemonizes and manages background processes using standard Linux tools (`setsid`, `sudo`, `kill`).
-- **Thread-Safety:** Uses advisory file locks (`flock`) to prevent race conditions during concurrent operations.
+- **Thread-Safety:** Requires advisory file locks (`flock`) to prevent race conditions during concurrent operations.
 - **Security Protections:** Validates process names, limits users, and enforces path boundaries during file deletions to prevent arbitrary directory removal.
 - **Configurability:** All paths (configs, PIDs, logs, workspace directories) are configurable via environment variables or fall back to standard defaults.
 - **Centralized Logs:** Centralizes management logs and maps stdout/stderr of supervised processes to separate log files.
@@ -41,6 +41,8 @@ You can customize the script's behavior using the following environment variable
 | `PROJECT_MANAGER_LOG_FILE` | Central activity log file for the manager | `/var/log/project-manager.log` |
 | `PROJECT_MANAGER_PROJECTS_DIR` | Boundary directory allowed for automated deletion | `/opt/dockerpanel/projects` |
 
+Note: `flock` must be available on the system. If it is missing, `start`, `stop`, `restart`, and `delete` fail with a clear error instead of running without mutual exclusion.
+
 ## Usage
 
 ```bash
@@ -56,9 +58,14 @@ project-manager.sh restart [project_name]
 # Check running status and PIDs
 project-manager.sh status [project_name]
 
-# Stop and delete a project (safely removes its base workspace if configured)
+# Unregister a project and safely remove its workspace if it is under the configured projects base directory
 project-manager.sh delete project_name
+
+# Recursively remove a path, but only after resolving it inside PROJECTS_BASE_DIR
+project-manager.sh clean-path /absolute/path
 ```
+
+`clean-path` accepts an absolute path and resolves symlinks before deleting. The resolved target must stay within `PROJECT_MANAGER_PROJECTS_DIR`, and the base directory itself is rejected.
 
 ---
 
@@ -71,7 +78,7 @@ Saf Bash ile yazılmış, hafif, sağlam, iplik güvenli (thread-safe) ve yükse
 ## Özellikler
 
 - **Süreç Denetimi:** Standart Linux araçlarını (`setsid`, `sudo`, `kill`) kullanarak arka plan süreçlerini bağımsız servisler (daemon) gibi yönetir.
-- **İplik Güvenliği (Thread-Safety):** Eşzamanlı işlemlerde çakışmaları (race conditions) önlemek için tavsiye niteliğindeki dosya kilitlerini (`flock`) kullanır.
+- **İplik Güvenliği (Thread-Safety):** Eşzamanlı işlemlerde çakışmaları (race conditions) önlemek için zorunlu dosya kilitlerini (`flock`) kullanır.
 - **Güvenlik Korumaları:** Rastgele dizin silinmesini önlemek amacıyla süreç adlarını doğrular, kullanıcı sınırları getirir ve dizin sınırlarını zorunlu tutar.
 - **Özelleştirilebilirlik:** Tüm yollar (yapılandırmalar, PID'ler, loglar, çalışma alanları) ortam değişkenleri ile değiştirilebilir veya varsayılan ayarlara geri döner.
 - **Merkezi Günlükler (Logs):** Yönetici hareketlerini günlüğe kaydeder ve izlenen süreçlerin çıktılarını (`stdout`/`stderr`) bağımsız log dosyalarına yönlendirir.
@@ -111,6 +118,11 @@ project-manager.sh restart [proje_adi]
 # Çalışma durumlarını ve PID'leri kontrol eder
 project-manager.sh status [proje_adi]
 
-# Projeyi durdurur ve siler (yapılandırılmışsa fiziksel dizinini de güvenle siler)
+# Projeyi kayıttan çıkarır ve yapılandırılmış güvenli sınır içindeyse fiziksel dizinini de siler
 project-manager.sh delete proje_adi
+
+# Bir yolu özyineli olarak siler; ancak yalnızca PROJECTS_BASE_DIR altında çözülürse
+project-manager.sh clean-path /mutlak/yol
 ```
+
+`clean-path`, mutlak bir yol alır ve silmeden önce symlink'leri çözer. Çözümlenen hedef `PROJECT_MANAGER_PROJECTS_DIR` içinde kalmalıdır; base dizinin kendisi reddedilir.

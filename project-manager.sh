@@ -17,7 +17,8 @@ PROJECT_USER=""
 
 usage() {
     echo "Usage: project-manager.sh {start|stop|restart|status} [project_name]"
-    echo "       project-manager.sh delete project_name"
+    echo "       project-manager.sh delete project_name  # unregister and safely remove workspace"
+    echo "       project-manager.sh clean-path /absolute/path  # recursive delete inside PROJECTS_BASE_DIR only"
 }
 
 trim() {
@@ -45,9 +46,12 @@ ensure_runtime_dirs() {
 acquire_lock() {
     ensure_runtime_dirs
     exec 9>"$LOCK_FILE"
-    if command -v flock >/dev/null 2>&1; then
-        flock -x 9
+    if ! command -v flock >/dev/null 2>&1; then
+        echo "Error: flock is required for safe concurrent operations." >&2
+        return 1
     fi
+
+    flock -x 9
 }
 
 validate_name() {
@@ -76,6 +80,16 @@ pid_file_for() {
 
 project_log_file_for() {
     printf '%s/%s.log' "$LOG_DIR" "$1"
+}
+
+canonical_path() {
+    local path="$1"
+
+    if command -v realpath >/dev/null 2>&1; then
+        realpath "$path" 2>/dev/null || true
+    else
+        readlink -f "$path" 2>/dev/null || true
+    fi
 }
 
 load_project() {
@@ -111,6 +125,35 @@ load_project() {
     return 1
 }
 
+remove_project_from_config() {
+    local wanted="$1"
+
+    [[ -f "$CONFIG_FILE" ]] || return 0
+
+    local tmp_file line raw_name raw_path raw_command raw_user ignored removed
+    tmp_file="$(mktemp "${CONFIG_FILE}.XXXXXX")"
+    removed=1
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        raw_name=""
+
+        if [[ -n "$line" ]]; then
+            IFS='|' read -r raw_name raw_path raw_command raw_user ignored <<< "$line"
+            raw_name="$(trim "${raw_name:-}")"
+        fi
+
+        if [[ -n "$line" && "$line" != \#* && "$line" != \;* && "$raw_name" == "$wanted" ]]; then
+            removed=0
+            continue
+        fi
+
+        printf '%s\n' "$line" >> "$tmp_file"
+    done < "$CONFIG_FILE"
+
+    mv "$tmp_file" "$CONFIG_FILE"
+    return "$removed"
+}
+
 list_project_names() {
     [[ -f "$CONFIG_FILE" ]] || return 0
 
@@ -129,6 +172,22 @@ is_pid_alive() {
     local pid="$1"
     [[ "$pid" =~ ^[0-9]+$ ]] || return 1
     kill -0 "$pid" >/dev/null 2>&1
+}
+
+saved_pid_matches_project() {
+    local pid="$1"
+    local cwd cmdline
+
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    [[ -n "$PROJECT_PATH" && -n "$PROJECT_COMMAND" ]] || return 1
+
+    cwd="$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)"
+    [[ "$cwd" == "$PROJECT_PATH" ]] || return 1
+
+    cmdline="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    [[ "$cmdline" == *"$PROJECT_COMMAND"* ]] || return 1
+
+    return 0
 }
 
 read_saved_pid() {
@@ -166,7 +225,7 @@ find_pid_by_cwd_and_command() {
 
 get_running_pid() {
     local pid
-    if pid="$(read_saved_pid 2>/dev/null)" && is_pid_alive "$pid"; then
+    if pid="$(read_saved_pid 2>/dev/null)" && is_pid_alive "$pid" && saved_pid_matches_project "$pid"; then
         printf '%s' "$pid"
         return 0
     fi
@@ -271,6 +330,14 @@ stop_project() {
         return 0
     fi
 
+    if ! saved_pid_matches_project "$pid"; then
+        if ! pid="$(find_pid_by_cwd_and_command 2>/dev/null)" || ! is_pid_alive "$pid"; then
+            rm -f "$pid_file"
+            printf '%s|Stopped\n' "$PROJECT_NAME"
+            return 0
+        fi
+    fi
+
     log_manager "info" "$PROJECT_NAME stop requested"
     printf '[%s] [project-manager] stopping %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$PROJECT_NAME" >> "$log_file"
 
@@ -316,15 +383,33 @@ delete_project() {
     fi
     stop_project "$name" >/dev/null || true
     rm -f "$(pid_file_for "$PROJECT_NAME")"
-    
-    # Safely delete the physical project directory if it resides in the projects base directory
-    if [[ -n "${PROJECT_PATH:-}" && "$PROJECT_PATH" == "$PROJECTS_BASE_DIR"/* && -d "$PROJECT_PATH" ]]; then
-        rm -rf "$PROJECT_PATH"
-        log_manager "info" "$PROJECT_NAME physical directory deleted: $PROJECT_PATH"
+
+    if remove_project_from_config "$PROJECT_NAME"; then
+        log_manager "info" "$PROJECT_NAME unregistered from config: $CONFIG_FILE"
+    else
+        log_manager "warning" "$PROJECT_NAME could not be removed from config: $CONFIG_FILE"
+        return 1
+    fi
+
+    if [[ -n "${PROJECT_PATH:-}" ]]; then
+        local base_res target_res
+        base_res="$(canonical_path "$PROJECTS_BASE_DIR")"
+        target_res="$(canonical_path "$PROJECT_PATH")"
+
+        if [[ -z "$base_res" || -z "$target_res" ]]; then
+            log_manager "warning" "$PROJECT_NAME delete aborted: cannot resolve paths ($PROJECTS_BASE_DIR or $PROJECT_PATH)"
+        elif [[ "$target_res" == "$base_res" ]]; then
+            log_manager "warning" "$PROJECT_NAME delete aborted: target equals base ($target_res)"
+        elif [[ "$target_res" == "$base_res"/* && -d "$target_res" ]]; then
+            rm -rf -- "$target_res"
+            log_manager "info" "$PROJECT_NAME physical directory deleted: $target_res"
+        else
+            log_manager "warning" "$PROJECT_NAME delete aborted: unsafe or non-contained path ($PROJECT_PATH -> $target_res) not under $base_res"
+        fi
     fi
 
     printf '%s|Deleted\n' "$PROJECT_NAME"
-    log_manager "info" "$PROJECT_NAME delete requested"
+    log_manager "info" "$PROJECT_NAME delete requested: unregistered and workspace cleanup completed"
 }
 
 run_for_all() {
@@ -379,9 +464,18 @@ main() {
         clean-path)
             [[ -n "$target" ]] || { usage >&2; return 2; }
             # Only allow cleaning inside the projects base directory to prevent arbitrary deletion
-            if [[ "$target" == "$PROJECTS_BASE_DIR"/* && -d "$target" ]]; then
-                rm -rf "$target"
-                log_manager "info" "Clean path requested and completed: $target"
+            local base_res target_res
+            base_res="$(canonical_path "$PROJECTS_BASE_DIR")"
+            target_res="$(canonical_path "$target")"
+            if [[ -z "$base_res" || -z "$target_res" ]]; then
+                log_manager "warning" "Clean path aborted: cannot resolve paths ($PROJECTS_BASE_DIR or $target)"
+            elif [[ "$target_res" == "$base_res" ]]; then
+                log_manager "warning" "Clean path aborted: target equals base ($target_res)"
+            elif [[ "$target_res" == "$base_res"/* && -d "$target_res" ]]; then
+                rm -rf -- "$target_res"
+                log_manager "info" "Clean path requested and completed: $target_res"
+            else
+                log_manager "warning" "Clean path aborted: unsafe or non-contained path ($target -> $target_res) not under $base_res"
             fi
             ;;
         *)
