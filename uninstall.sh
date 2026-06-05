@@ -45,8 +45,8 @@ if systemctl is-enabled --quiet project-manager.service 2>/dev/null; then
     systemctl disable project-manager.service
 fi
 
-# Stop all running screens created by project-manager
-echo_info "Stopping all project screen sessions..."
+# Stop all running processes managed by project-manager
+echo_info "Stopping all managed project processes..."
 if [ -f /usr/local/bin/project-manager.sh ]; then
     /usr/local/bin/project-manager.sh stop 2>/dev/null || true
 fi
@@ -96,6 +96,30 @@ else
 fi
 
 echo ""
+read -p "Do you want to remove application logs in /var/log/project-manager? (y/N): " -n 1 -r
+echo
+if [[ $REPLY =~ ^[Yy]$ ]]; then
+    if [ -d /var/log/project-manager ]; then
+        echo_info "Removing application log directory..."
+        rm -rf /var/log/project-manager
+    fi
+else
+    echo_info "Application logs preserved in /var/log/project-manager"
+fi
+
+echo ""
+read -p "Do you want to remove runtime PID files in /run/project-manager? (y/N): " -n 1 -r
+echo
+if [[ $REPLY =~ ^[Yy]$ ]]; then
+    if [ -d /run/project-manager ]; then
+        echo_info "Removing runtime directory..."
+        rm -rf /run/project-manager
+    fi
+else
+    echo_info "Runtime files preserved in /run/project-manager"
+fi
+
+echo ""
 echo_info "Uninstallation completed!"
 echo ""
-echo_info "Note: The 'screen' package was not removed as it may be used by other applications."
+echo_info "Note: The 'util-linux' and 'sudo' packages were not removed as they may be used by other applications."
