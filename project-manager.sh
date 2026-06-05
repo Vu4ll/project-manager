@@ -6,7 +6,7 @@ CONFIG_FILE="${PROJECT_MANAGER_CONFIG:-/etc/project-manager/projects.conf}"
 RUN_DIR="${PROJECT_MANAGER_RUN_DIR:-/run/project-manager}"
 LOG_DIR="${PROJECT_MANAGER_LOG_DIR:-/var/log/project-manager}"
 MANAGER_LOG="${PROJECT_MANAGER_LOG_FILE:-/var/log/project-manager.log}"
-PROJECTS_BASE_DIR="${PROJECT_MANAGER_PROJECTS_DIR:-/opt/dockerpanel/projects}"
+PROJECTS_BASE_DIR="${PROJECT_MANAGER_PROJECTS_DIR:-/opt/project-manager/projects}"
 LOCK_FILE="$RUN_DIR/lock"
 NAME_PATTERN='^[a-z0-9_-]+$'
 

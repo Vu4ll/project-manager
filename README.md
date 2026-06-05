@@ -27,7 +27,7 @@ By default, the script works with the following hierarchy:
 - **Config File:** `/etc/project-manager/projects.conf` (Format: `name|path|command|run_user`)
 - **PIDs:** `/run/project-manager/`
 - **Logs:** `/var/log/project-manager/`
-- **Projects Base Dirs:** `/opt/dockerpanel/projects/` (can be configured via `PROJECT_MANAGER_PROJECTS_DIR`)
+- **Projects Base Dirs:** `/opt/project-manager/projects/` (can be configured via `PROJECT_MANAGER_PROJECTS_DIR`)
 
 ## Environment Variables
 
@@ -39,7 +39,7 @@ You can customize the script's behavior using the following environment variable
 | `PROJECT_MANAGER_RUN_DIR` | Directory where `.pid` files are stored | `/run/project-manager` |
 | `PROJECT_MANAGER_LOG_DIR` | Directory where application logs are stored | `/var/log/project-manager` |
 | `PROJECT_MANAGER_LOG_FILE` | Central activity log file for the manager | `/var/log/project-manager.log` |
-| `PROJECT_MANAGER_PROJECTS_DIR` | Boundary directory allowed for automated deletion | `/opt/dockerpanel/projects` |
+| `PROJECT_MANAGER_PROJECTS_DIR` | Boundary directory allowed for automated deletion | `/opt/project-manager/projects` |
 
 Note: `flock` must be available on the system. If it is missing, `start`, `stop`, `restart`, and `delete` fail with a clear error instead of running without mutual exclusion.
 
@@ -89,7 +89,7 @@ Varsayılan olarak, betik şu hiyerarşiyle çalışır:
 - **Yapılandırma Dosyası:** `/etc/project-manager/projects.conf` (Format: `ad|yol|komut|calistiran_kullanici`)
 - **PID Dosyaları:** `/run/project-manager/`
 - **Uygulama Logları:** `/var/log/project-manager/`
-- **Ana Proje Dizinleri:** `/opt/dockerpanel/projects/` (`PROJECT_MANAGER_PROJECTS_DIR` ile yapılandırılabilir)
+- **Ana Proje Dizinleri:** `/opt/project-manager/projects/` (`PROJECT_MANAGER_PROJECTS_DIR` ile yapılandırılabilir)
 
 ## Ortam Değişkenleri
 
@@ -101,7 +101,7 @@ Betiğin davranışını aşağıdaki ortam değişkenleriyle özelleştirebilir
 | `PROJECT_MANAGER_RUN_DIR` | `.pid` dosyalarının saklandığı dizin | `/run/project-manager` |
 | `PROJECT_MANAGER_LOG_DIR` | Uygulama loglarının saklandığı dizin | `/var/log/project-manager` |
 | `PROJECT_MANAGER_LOG_FILE` | Yöneticinin merkezi etkinlik log dosyası | `/var/log/project-manager.log` |
-| `PROJECT_MANAGER_PROJECTS_DIR` | Otomatik silme izni olan güvenli sınır dizini | `/opt/dockerpanel/projects` |
+| `PROJECT_MANAGER_PROJECTS_DIR` | Otomatik silme izni olan güvenli sınır dizini | `/opt/project-manager/projects` |
 
 ## Kullanım
 
