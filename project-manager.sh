@@ -351,7 +351,7 @@ is_current_watcher() {
 # Launches the project and starts it again whenever it exits without a stop.
 watch_project() {
     local name="$1"
-    local watcher_file failures=0 delay="$RESTART_DELAY" started uptime waited code
+    local watcher_file failures=0 delay="$RESTART_DELAY" started uptime waited code pid
     watcher_file="$(watcher_file_for "$name")"
     load_project "$name" >/dev/null || return 1
     printf '%s\n' "$$" > "$watcher_file"
@@ -361,6 +361,9 @@ watch_project() {
         launch_project
         # Keep the lock until the command has replaced its shell, so a stop can recognise it.
         sleep 1
+        if ((failures > 0)) && pid="$(get_running_pid)"; then
+            log_manager "info" "$name restarted (pid $pid), attempt $failures/$RESTART_MAX"
+        fi
         release_lock
 
         code=0
