@@ -7,6 +7,11 @@ RUN_DIR="${PROJECT_MANAGER_RUN_DIR:-/run/project-manager}"
 LOG_DIR="${PROJECT_MANAGER_LOG_DIR:-/var/log/project-manager}"
 MANAGER_LOG="${PROJECT_MANAGER_LOG_FILE:-/var/log/project-manager.log}"
 PROJECTS_BASE_DIR="${PROJECT_MANAGER_PROJECTS_DIR:-/opt/project-manager/projects}"
+# Auto-restart: first delay (doubles each time), longest delay, and consecutive restarts before giving up (0 = off).
+# A project that stayed up for at least RESTART_MAX_DELAY seconds gets a fresh set of attempts.
+RESTART_DELAY="${PROJECT_MANAGER_RESTART_DELAY:-5}"
+RESTART_MAX_DELAY="${PROJECT_MANAGER_RESTART_MAX_DELAY:-300}"
+RESTART_MAX="${PROJECT_MANAGER_RESTART_MAX:-10}"
 LOCK_FILE="$RUN_DIR/lock"
 NAME_PATTERN='^[a-z0-9_-]+$'
 
@@ -54,6 +59,10 @@ acquire_lock() {
     flock -x 9
 }
 
+release_lock() {
+    exec 9>&-
+}
+
 validate_name() {
     local name="$1"
     if [[ ! "$name" =~ $NAME_PATTERN ]]; then
@@ -76,6 +85,11 @@ validate_user() {
 
 pid_file_for() {
     printf '%s/%s.pid' "$RUN_DIR" "$1"
+}
+
+# Holds the PID of the watcher in charge of a project. Removing it is what tells the watcher to quit.
+watcher_file_for() {
+    printf '%s/%s.watcher' "$RUN_DIR" "$1"
 }
 
 project_log_file_for() {
@@ -208,8 +222,6 @@ find_pid_by_cwd_and_command() {
 
     local pid args cwd
     while read -r pid args; do
-        pid="$(trim "${pid:-}")"
-        args="$(trim "${args:-}")"
         [[ "$pid" =~ ^[0-9]+$ ]] || continue
         [[ "$pid" == "$$" ]] && continue
         [[ "$args" == *"$PROJECT_COMMAND"* ]] || continue
@@ -244,15 +256,18 @@ status_project() {
         return 1
     fi
 
-    local pid pid_file
-    pid_file="$(pid_file_for "$PROJECT_NAME")"
-
+    # Runs without the lock, so it must not touch the state files.
+    local pid
     if pid="$(get_running_pid)"; then
         printf '%s|Running|pid=%s\n' "$PROJECT_NAME" "$pid"
         return 0
     fi
 
-    rm -f "$pid_file"
+    if pid="$(cat "$(watcher_file_for "$PROJECT_NAME")" 2>/dev/null)" && is_pid_alive "$pid"; then
+        printf '%s|Stopped|reason=restart-pending\n' "$PROJECT_NAME"
+        return 0
+    fi
+
     printf '%s|Stopped\n' "$PROJECT_NAME"
     return 0
 }
@@ -284,13 +299,38 @@ start_project() {
         return 0
     fi
 
-    local log_file pid_file run_command
+    local log_file pid_file pid
     log_file="$(project_log_file_for "$PROJECT_NAME")"
     pid_file="$(pid_file_for "$PROJECT_NAME")"
+
+    rm -f "$pid_file"
+    log_manager "info" "$PROJECT_NAME start requested: $PROJECT_COMMAND"
+
+    # The watcher inherits fd 9, so its first launch happens under the lock held here.
+    setsid "$BASH" "$(readlink -f "${BASH_SOURCE[0]}")" _watch "$PROJECT_NAME" >> "$log_file" 2>&1 &
+
+    for _ in {1..50}; do
+        [[ -s "$pid_file" ]] && break
+        sleep 0.1
+    done
+
+    sleep 1
+    if pid="$(read_saved_pid)" && is_pid_alive "$pid"; then
+        printf '%s|Running|pid=%s\n' "$PROJECT_NAME" "$pid"
+        return 0
+    fi
+
+    echo "$PROJECT_NAME|Stopped|reason=process-exited"
+    log_manager "error" "$PROJECT_NAME start failed: process exited immediately"
+    return 1
+}
+
+# Starts the loaded project as a child of the watcher and sets LAUNCHED_PID.
+launch_project() {
+    local log_file run_command
+    log_file="$(project_log_file_for "$PROJECT_NAME")"
     run_command="cd $(printf '%q' "$PROJECT_PATH") && exec $PROJECT_COMMAND"
 
-    touch "$log_file"
-    log_manager "info" "$PROJECT_NAME start requested: $PROJECT_COMMAND"
     printf '[%s] [project-manager] starting %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$PROJECT_NAME" >> "$log_file"
 
     if [[ "$PROJECT_USER" == "root" || -z "$PROJECT_USER" ]]; then
@@ -299,19 +339,77 @@ start_project() {
         setsid sudo -u "$PROJECT_USER" -- bash -lc "$run_command" >> "$log_file" 2>&1 9>&- &
     fi
 
-    local pid="$!"
-    printf '%s\n' "$pid" > "$pid_file"
+    LAUNCHED_PID="$!"
+    printf '%s\n' "$LAUNCHED_PID" > "$(pid_file_for "$PROJECT_NAME")"
+}
 
-    sleep 1
-    if is_pid_alive "$pid"; then
-        printf '%s|Running|pid=%s\n' "$PROJECT_NAME" "$pid"
-        return 0
-    fi
+is_current_watcher() {
+    [[ "$(cat "$(watcher_file_for "$1")" 2>/dev/null)" == "$$" ]]
+}
 
-    rm -f "$pid_file"
-    echo "$PROJECT_NAME|Stopped|reason=process-exited"
-    log_manager "error" "$PROJECT_NAME start failed: process exited immediately"
-    return 1
+# Internal: started by start_project, which already holds the lock on the inherited fd 9.
+# Launches the project and starts it again whenever it exits without a stop.
+watch_project() {
+    local name="$1"
+    local watcher_file failures=0 delay="$RESTART_DELAY" started uptime waited code
+    watcher_file="$(watcher_file_for "$name")"
+    load_project "$name" >/dev/null || return 1
+    printf '%s\n' "$$" > "$watcher_file"
+
+    while true; do
+        started="$SECONDS"
+        launch_project
+        # Keep the lock until the command has replaced its shell, so a stop can recognise it.
+        sleep 1
+        release_lock
+
+        code=0
+        wait "$LAUNCHED_PID" || code="$?"
+        uptime=$((SECONDS - started))
+
+        acquire_lock
+        is_current_watcher "$name" || return 0
+
+        # Children left behind by the crashed process could still hold its port.
+        kill -- "-$LAUNCHED_PID" >/dev/null 2>&1 || true
+        rm -f "$(pid_file_for "$name")"
+
+        if ((uptime >= RESTART_MAX_DELAY)); then
+            failures=0
+            delay="$RESTART_DELAY"
+        fi
+
+        if ((failures >= RESTART_MAX)); then
+            log_manager "error" "$name exited (code $code) after ${uptime}s; giving up after $failures restarts"
+            break
+        fi
+
+        failures=$((failures + 1))
+        delay=$((delay > RESTART_MAX_DELAY ? RESTART_MAX_DELAY : delay))
+        log_manager "warning" "$name exited (code $code) after ${uptime}s; restart $failures/$RESTART_MAX in ${delay}s"
+        release_lock
+
+        for ((waited = 0; waited < delay; waited++)); do
+            sleep 1
+            is_current_watcher "$name" || return 0
+        done
+        delay=$((delay * 2))
+
+        acquire_lock
+        is_current_watcher "$name" || return 0
+
+        # The config may have changed while waiting.
+        if ! load_project "$name" >/dev/null || ! validate_user "$PROJECT_USER" || [[ -z "$PROJECT_COMMAND" ]]; then
+            log_manager "error" "$name not restarted: missing or invalid in $CONFIG_FILE"
+            break
+        fi
+        if get_running_pid >/dev/null; then
+            log_manager "warning" "$name not restarted: already running outside the watcher"
+            break
+        fi
+    done
+
+    rm -f "$watcher_file"
 }
 
 stop_project() {
@@ -323,6 +421,9 @@ stop_project() {
     local pid pid_file log_file
     pid_file="$(pid_file_for "$PROJECT_NAME")"
     log_file="$(project_log_file_for "$PROJECT_NAME")"
+
+    # First, so the watcher does not undo this stop.
+    rm -f "$(watcher_file_for "$PROJECT_NAME")"
 
     if ! pid="$(get_running_pid)"; then
         rm -f "$pid_file"
@@ -461,6 +562,9 @@ main() {
             validate_name "$target"
             delete_project "$target"
             ;;
+        _watch)
+            watch_project "$target"
+            ;;
         clean-path)
             [[ -n "$target" ]] || { usage >&2; return 2; }
             # Only allow cleaning inside the projects base directory to prevent arbitrary deletion
@@ -485,4 +589,5 @@ main() {
     esac
 }
 
-main "$@"
+# Exit on the same line: a watcher outlives upgrades and must not read on into a replaced script.
+main "$@"; exit
