@@ -445,10 +445,19 @@ stop_project() {
     log_manager "info" "$PROJECT_NAME stop requested"
     printf '[%s] [project-manager] stopping %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$PROJECT_NAME" >> "$log_file"
 
-    kill -- "-$pid" >/dev/null 2>&1 || kill "$pid" >/dev/null 2>&1 || true
+    # Under sudo the project is not its group's leader, so look the group up: signalling only
+    # the found process (e.g. npm) can leave its children running and holding the port.
+    local target="$pid" pgid own_pgid
+    pgid="$(trim "$(ps -o pgid= -p "$pid" 2>/dev/null || true)")"
+    own_pgid="$(trim "$(ps -o pgid= -p "$$" 2>/dev/null || true)")"
+    if [[ "$pgid" =~ ^[0-9]+$ && "$pgid" -gt 1 && "$pgid" != "$own_pgid" ]]; then
+        target="-$pgid"
+    fi
+
+    kill -- "$target" >/dev/null 2>&1 || true
 
     for _ in {1..15}; do
-        if ! is_pid_alive "$pid"; then
+        if ! kill -0 -- "$target" >/dev/null 2>&1; then
             rm -f "$pid_file"
             printf '%s|Stopped\n' "$PROJECT_NAME"
             return 0
@@ -456,7 +465,7 @@ stop_project() {
         sleep 1
     done
 
-    kill -KILL -- "-$pid" >/dev/null 2>&1 || kill -KILL "$pid" >/dev/null 2>&1 || true
+    kill -KILL -- "$target" >/dev/null 2>&1 || true
     rm -f "$pid_file"
     printf '%s|Stopped\n' "$PROJECT_NAME"
     return 0
