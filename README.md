@@ -40,6 +40,9 @@ You can customize the script's behavior using the following environment variable
 | `PROJECT_MANAGER_LOG_DIR` | Directory where application logs are stored | `/var/log/project-manager` |
 | `PROJECT_MANAGER_LOG_FILE` | Central activity log file for the manager | `/var/log/project-manager.log` |
 | `PROJECT_MANAGER_PROJECTS_DIR` | Boundary directory allowed for automated deletion | `/opt/project-manager/projects` |
+| `PROJECT_MANAGER_RESTART_DELAY` | Seconds before the first automatic restart; doubles on every attempt | `5` |
+| `PROJECT_MANAGER_RESTART_MAX_DELAY` | Longest delay in seconds; a project that stays up this long gets a fresh set of attempts | `300` |
+| `PROJECT_MANAGER_RESTART_MAX` | Consecutive restarts before giving up; `0` turns the feature off | `10` |
 
 Note: `flock` must be available on the system. If it is missing, `start`, `stop`, `restart`, and `delete` fail with a clear error instead of running without mutual exclusion.
 
@@ -66,6 +69,15 @@ project-manager.sh clean-path /absolute/path
 ```
 
 `clean-path` accepts an absolute path and resolves symlinks before deleting. The resolved target must stay within `PROJECT_MANAGER_PROJECTS_DIR`, and the base directory itself is rejected.
+
+## Automatic Restart
+
+`start` leaves a small watcher process next to each project. When the project exits for any reason other than `stop`, `restart` or `delete` (exit code 0 included), the watcher starts it again after 5, 10, 20 ... up to 300 seconds, and gives up after 10 consecutive attempts (about 25 minutes of waiting). Run `start` to try again after that.
+
+- A project that fails immediately still makes `start` return an error, but the watcher keeps retrying it.
+- While a restart is pending, `status` prints `name|Stopped|reason=restart-pending`. `stop` cancels it.
+- Exits, restarts and giving up are written to the central activity log.
+- After upgrading from a version without this feature, re-run `install.sh` and then `systemctl restart project-manager.service`; projects that were already running have no watcher.
 
 ---
 
@@ -102,6 +114,9 @@ Betiğin davranışını aşağıdaki ortam değişkenleriyle özelleştirebilir
 | `PROJECT_MANAGER_LOG_DIR` | Uygulama loglarının saklandığı dizin | `/var/log/project-manager` |
 | `PROJECT_MANAGER_LOG_FILE` | Yöneticinin merkezi etkinlik log dosyası | `/var/log/project-manager.log` |
 | `PROJECT_MANAGER_PROJECTS_DIR` | Otomatik silme izni olan güvenli sınır dizini | `/opt/project-manager/projects` |
+| `PROJECT_MANAGER_RESTART_DELAY` | İlk otomatik yeniden başlatmadan önceki bekleme (saniye); her denemede iki katına çıkar | `5` |
+| `PROJECT_MANAGER_RESTART_MAX_DELAY` | En uzun bekleme (saniye); bu kadar ayakta kalan projenin deneme sayacı sıfırlanır | `300` |
+| `PROJECT_MANAGER_RESTART_MAX` | Vazgeçmeden önceki art arda deneme sayısı; `0` özelliği kapatır | `10` |
 
 ## Kullanım
 
@@ -126,3 +141,12 @@ project-manager.sh clean-path /mutlak/yol
 ```
 
 `clean-path`, mutlak bir yol alır ve silmeden önce symlink'leri çözer. Çözümlenen hedef `PROJECT_MANAGER_PROJECTS_DIR` içinde kalmalıdır; base dizinin kendisi reddedilir.
+
+## Otomatik Yeniden Başlatma
+
+`start`, her projenin yanında küçük bir izleyici süreç bırakır. Proje `stop`, `restart` veya `delete` dışında bir nedenle kapanırsa (çıkış kodu 0 dahil) izleyici onu 5, 10, 20 ... en fazla 300 saniye bekleyerek yeniden başlatır ve art arda 10 denemeden sonra (toplam yaklaşık 25 dakika bekleme) vazgeçer. Sonrasında yeniden denemek için `start` çalıştırın.
+
+- Hemen kapanan bir projede `start` yine hata döndürür, ancak izleyici denemeye devam eder.
+- Yeniden başlatma beklenirken `status` çıktısı `ad|Stopped|reason=restart-pending` olur. `stop` bunu iptal eder.
+- Kapanmalar, yeniden başlatmalar ve vazgeçme merkezi etkinlik loguna yazılır.
+- Bu özelliğin olmadığı bir sürümden yükseltirken `install.sh` dosyasını yeniden, ardından `systemctl restart project-manager.service` komutunu çalıştırın; zaten çalışan projelerin izleyicisi yoktur.
